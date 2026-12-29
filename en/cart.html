@@ -1216,7 +1216,7 @@ async function checkout() {
     const res = await fetch('/api/create-payment', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items, customerEmail: email, customerName: name, billingAddress, shippingAddress, deliveryCountry: sameAsBilling ? country : shipCountry, customerType: getCustomerType(), taxId: getCustomerType() === 'business' ? vatNumber : '', locale: 'en', promoCode: appliedPromo ? appliedPromo.code : '' }),
+      body: JSON.stringify({ items, customerEmail: email, customerName: name, billingAddress, shippingAddress, deliveryCountry: sameAsBilling ? country : shipCountry, customerType: getCustomerType(), taxId: getCustomerType() === 'business' ? vatNumber : '', customerPhone: phone, shippingDetails: sameAsBilling ? { address, postcode, city, country } : { address: shipAddress, postcode: shipPostcode, city: shipCity, country: shipCountry }, locale: 'en', promoCode: appliedPromo ? appliedPromo.code : '' }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Payment error');

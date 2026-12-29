@@ -2,6 +2,7 @@ import pkg from '@mollie/api-client';
 import { validatePromo, computeBogoDiscount, computePettiesVolumeDiscount } from './_promo.js';
 import { computeShippingFee } from './_shipping.js';
 import { computeTax, TAX_ID_LABELS } from './_tax.js';
+import { redis } from './_kv.js';
 const { createMollieClient } = pkg;
 const mollie = createMollieClient({ apiKey: process.env.MOLLIE_API_KEY });
 
@@ -31,6 +32,8 @@ export default async function handler(req, res) {
       deliveryCountry,
       customerType,
       taxId,
+      shippingDetails,
+      customerPhone,
       locale,
       promoCode,
     } = req.body;
@@ -112,6 +115,26 @@ export default async function handler(req, res) {
         pettiesDiscount: volume.amount > 0 ? `-${volume.amount.toFixed(2)} € (PetTies x${volume.qty}, -${volume.percent}%)` : '',
       },
     });
+
+    // Fiche commande structurée (adresse en champs séparés…) pour le webhook :
+    // étiquette Colissimo notamment. Les métadonnées Mollie sont limitées à ~1 Ko.
+    try {
+      const d = shippingDetails || {};
+      const shipping = d.address && d.postcode && d.city && d.country === deliveryCountry
+        ? { address: String(d.address).slice(0, 120), postcode: String(d.postcode).slice(0, 12), city: String(d.city).slice(0, 60), country: deliveryCountry }
+        : null;
+      await redis.set(`order:${payment.id}`, JSON.stringify({
+        customerName: String(customerName || '').slice(0, 80),
+        customerType: customerType === 'business' ? 'business' : 'individual',
+        email: String(customerEmail || '').slice(0, 80),
+        phone: String(customerPhone || '').slice(0, 20),
+        shipping,
+        items: items.map(({ productId, quantity }) => ({ productId, quantity: Number(quantity) })),
+        goodsNet: Math.round(goodsNet * 100) / 100,
+      }), { ex: 60 * 60 * 24 * 90 });
+    } catch (err) {
+      console.error('Failed to store order snapshot:', err);
+    }
 
     return res.status(200).json({
       checkoutUrl: payment.getCheckoutUrl(),

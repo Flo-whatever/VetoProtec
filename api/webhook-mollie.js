@@ -1,6 +1,7 @@
 import pkg from '@mollie/api-client';
 import { redis } from './_kv.js';
 import { REGIME_LABELS } from './_tax.js';
+import { labelSkipReason, generateLabel, trackingUrl } from './_colissimo.js';
 const { createMollieClient } = pkg;
 
 const mollie = createMollieClient({
@@ -39,6 +40,36 @@ function safeParseItems(raw) {
   }
 }
 
+function parseStored(value) {
+  if (value == null) return null;
+  if (typeof value === 'string') {
+    try { return JSON.parse(value); } catch { return null; }
+  }
+  return value; // @upstash/redis désérialise déjà le JSON
+}
+
+// Étiquette Colissimo : renvoie { parcelNumber, labelPdfBase64 } ou { error }.
+// Mise en cache dans Redis pour ne jamais générer deux étiquettes pour un
+// même paiement (Mollie peut rappeler le webhook).
+async function getOrCreateLabel(paymentId) {
+  try {
+    const cached = parseStored(await redis.get('label:' + paymentId));
+    if (cached && cached.parcelNumber) return cached;
+
+    const order = parseStored(await redis.get('order:' + paymentId));
+    const skip = labelSkipReason(order);
+    if (skip) return { error: skip, skipped: true };
+
+    const label = await generateLabel(order, paymentId);
+    const stored = { parcelNumber: label.parcelNumber, labelPdfBase64: label.labelPdf.toString('base64') };
+    await redis.set('label:' + paymentId, JSON.stringify(stored), { ex: 60 * 60 * 24 * 30 });
+    return stored;
+  } catch (err) {
+    console.error(`Colissimo label failed for ${paymentId}:`, err);
+    return { error: err.message || String(err) };
+  }
+}
+
 async function sendEmail(payload) {
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -68,23 +99,42 @@ export default async function handler(req, res) {
     return res.status(400).end();
   }
 
-  // éviter double traitement
+  // Éviter un double traitement : la mémoire ne suffit pas (plusieurs
+  // instances serverless), on s'appuie sur Redis.
   if (processedPayments.has(id)) {
     console.log(`Payment ${id} already processed — skipping`);
     return res.status(200).end();
   }
+  try {
+    if (await redis.get('done:' + id)) {
+      processedPayments.add(id);
+      console.log(`Payment ${id} already processed (redis) — skipping`);
+      return res.status(200).end();
+    }
+    const locked = await redis.set('lock:' + id, '1', { nx: true, ex: 120 });
+    if (!locked) {
+      console.log(`Payment ${id} being processed by another call — retry later`);
+      return res.status(409).end(); // Mollie réessaiera
+    }
+  } catch (err) {
+    console.error('Redis unavailable for idempotency check:', err);
+  }
+
+  const releaseLock = () => redis.del('lock:' + id).catch(() => {});
 
   try {
     const payment = await mollie.payments.get(id);
 
     if (!payment || payment.status !== 'paid') {
       console.log(`Payment ${id} status: ${payment?.status}`);
+      await releaseLock();
       return res.status(200).end();
     }
 
     const refundedAmount = parseFloat(payment.amountRefunded?.value || '0');
     if (refundedAmount > 0) {
       console.log(`Payment ${id} refunded — skipping`);
+      await releaseLock();
       return res.status(200).end();
     }
 
@@ -140,6 +190,10 @@ export default async function handler(req, res) {
       return `${product.name} x${quantity}`;
     }).join(', ');
 
+    // ── Étiquette Colissimo ──
+    const label = await getOrCreateLabel(id);
+    const parcelNumber = label.parcelNumber || '';
+
     // ── Email client ──
     if (customerEmail) {
       await sendEmail({
@@ -165,6 +219,8 @@ export default async function handler(req, res) {
                 </tr>
               </tfoot>
             </table>
+            ${parcelNumber ? `<p>📦 Colissimo tracking number: <a href="${trackingUrl(parcelNumber)}">${escapeHtml(parcelNumber)}</a><br/>
+            <span style="color:#6b7280;font-size:13px">Tracking becomes active once your parcel has been handed over to La Poste.</span></p>` : ''}
           </div>
         `,
       });
@@ -175,7 +231,8 @@ export default async function handler(req, res) {
       from: 'VetoProtec Orders <contact@vetoprotec.fr>',
       to: ['contact@vetoprotec.fr'],
       reply_to: customerEmail || 'contact@vetoprotec.fr',
-      subject: `🛒 New order — ${itemsSummary}`,
+      subject: `🛒 New order — ${itemsSummary}${parcelNumber ? ' — étiquette jointe' : ''}`,
+      ...(label.labelPdfBase64 ? { attachments: [{ filename: `colissimo-${parcelNumber}.pdf`, content: label.labelPdfBase64 }] } : {}),
       html: `
         <div style="font-family:sans-serif;padding:24px">
           <h2>New order 🛒</h2>
@@ -192,18 +249,28 @@ export default async function handler(req, res) {
           ${pettiesDiscount ? `<p><strong>PetTies discount:</strong> ${escapeHtml(pettiesDiscount)}</p>` : ''}
           ${promoCode ? `<p><strong>Promo code:</strong> ${escapeHtml(promoCode)}</p>` : ''}
           <p><strong>Date:</strong> ${escapeHtml(date)}</p>
+          ${parcelNumber
+            ? `<p style="padding:10px 14px;background:#f0fdf4;border-radius:8px">📦 <strong>Étiquette Colissimo jointe</strong> — n° <a href="${trackingUrl(parcelNumber)}">${escapeHtml(parcelNumber)}</a></p>`
+            : `<p style="padding:10px 14px;background:#fef9c3;border-radius:8px">⚠️ <strong>Pas d'étiquette Colissimo automatique :</strong> ${escapeHtml(label.error || 'inconnu')}</p>`}
         </div>
       `,
     });
 
     // ✅ marquer comme traité seulement à la fin
     processedPayments.add(id);
+    try {
+      await redis.set('done:' + id, '1', { ex: 60 * 60 * 24 * 90 });
+      await redis.del('lock:' + id);
+    } catch (err) {
+      console.error('Failed to mark payment as processed in redis:', err);
+    }
 
     console.log(`Payment ${id} processed successfully`);
     return res.status(200).end();
 
   } catch (err) {
     console.error('Webhook error:', err);
+    await releaseLock();
     return res.status(500).end();
   }
 }
