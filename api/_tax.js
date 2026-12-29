@@ -7,8 +7,8 @@
 //  - France + Monaco : TVA 20 % pour tous (particuliers comme entreprises).
 //  - Autre pays de l'UE, particulier : TVA française 20 % (ventes à distance
 //    UE sous le seuil de 10 000 €/an).
-//  - Autre pays de l'UE, entreprise avec n° de TVA du pays de livraison
-//    validé par VIES : 0 % (autoliquidation). Sans numéro : 20 %.
+//  - Autre pays de l'UE, entreprise : n° de TVA du pays de livraison
+//    OBLIGATOIRE et validé par VIES → 0 % (autoliquidation).
 //  - Hors UE (UK, Suisse, Amériques, DOM-TOM…) : 0 % (exportation). Les
 //    entreprises doivent fournir leur identifiant fiscal (dédouanement).
 //  - Particulier au Royaume-Uni : commande minimale de 135 £ de
@@ -37,9 +37,10 @@ const MESSAGES = {
   fr: {
     type: 'Merci d\'indiquer si vous êtes un particulier ou une entreprise.',
     ukMin: (eur) => `Pour les particuliers au Royaume-Uni, la commande minimale est de 135 £ (${eur} € HT de produits, hors livraison).`,
-    viesDown: 'Le service européen de vérification des numéros de TVA (VIES) est momentanément indisponible. Merci de réessayer dans quelques minutes, ou de retirer le numéro pour commander avec TVA.',
+    viesDown: 'Le service européen de vérification des numéros de TVA (VIES) est momentanément indisponible. Merci de réessayer dans quelques minutes.',
     vatCountry: 'Le numéro de TVA doit être celui du pays de livraison.',
-    vatInvalid: 'Numéro de TVA intracommunautaire non reconnu par VIES. Vérifiez-le, ou retirez-le pour commander avec TVA.',
+    vatInvalid: 'Numéro de TVA intracommunautaire non reconnu par VIES. Merci de le vérifier.',
+    euIdRequired: 'Le numéro de TVA intracommunautaire est obligatoire pour une entreprise livrée dans l\'UE (hors France).',
     idRequired: 'L\'identifiant fiscal de l\'entreprise est obligatoire pour une livraison hors UE (dédouanement).',
     ein: 'EIN invalide : 9 chiffres attendus (ex. 12-3456789).',
     bn: 'BN invalide : 9 chiffres attendus (ex. 123456789 ou 123456789RT0001).',
@@ -49,9 +50,10 @@ const MESSAGES = {
   en: {
     type: 'Please tell us whether you are an individual or a business.',
     ukMin: (eur) => `For individuals in the United Kingdom, the minimum order is £135 (€${eur} excl. VAT of products, excluding shipping).`,
-    viesDown: 'The EU VAT number validation service (VIES) is temporarily unavailable. Please try again in a few minutes, or remove the number to order with VAT.',
+    viesDown: 'The EU VAT number validation service (VIES) is temporarily unavailable. Please try again in a few minutes.',
     vatCountry: 'The VAT number must belong to the delivery country.',
-    vatInvalid: 'EU VAT number not recognised by VIES. Please check it, or remove it to order with VAT.',
+    vatInvalid: 'EU VAT number not recognised by VIES. Please check it.',
+    euIdRequired: 'An EU VAT number is required for businesses delivered in the EU (outside France).',
     idRequired: 'The company tax ID is required for deliveries outside the EU (customs clearance).',
     ein: 'Invalid EIN: 9 digits expected (e.g. 12-3456789).',
     bn: 'Invalid BN: 9 digits expected (e.g. 123456789 or 123456789RT0001).',
@@ -68,7 +70,7 @@ export function isEuCountry(country) {
 // Type d'identifiant fiscal demandé à une entreprise selon le pays de livraison.
 export function taxIdKind(country) {
   if (FRENCH_VAT_TERRITORY.has(country)) return { kind: 'fr-vat', required: false };
-  if (Object.hasOwn(EU_VAT_PREFIX, country)) return { kind: 'eu-vat', required: false };
+  if (Object.hasOwn(EU_VAT_PREFIX, country)) return { kind: 'eu-vat', required: true };
   if (country === 'United Kingdom') return { kind: 'gb-vat', required: true };
   if (country === 'United States') return { kind: 'ein', required: true };
   if (country === 'Canada') return { kind: 'bn', required: true };
@@ -150,7 +152,7 @@ export async function computeTax({ customerType, deliveryCountry, taxId, goodsNe
   }
 
   if (kind === 'eu-vat') {
-    if (!id) return { ok: true, rate: VAT_RATE, regime: 'vat-fr', taxIdKind: kind, taxId: '' };
+    if (!id) return { ok: false, code: 'id-required', error: m.euIdRequired };
     const vies = await checkVies(id, deliveryCountry);
     if (vies.status === 'valid') {
       return { ok: true, rate: 0, regime: 'reverse-charge', taxIdKind: kind, taxId: vies.countryCode + vies.vatNumber };

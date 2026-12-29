@@ -473,11 +473,11 @@ const TAX_TEXT = {
   idRequired: (label) => `Merci de renseigner : ${label}. Il est obligatoire pour une livraison hors UE (dédouanement).`,
   vatPending: '⏳ Vérification du numéro auprès de VIES…',
   vatValid: '✅ Numéro de TVA valide — facturation HT en autoliquidation (TVA 0 %).',
-  vatInvalid: 'Numéro de TVA non reconnu par VIES. Vérifiez-le, ou retirez-le pour commander avec TVA (20 %).',
-  vatUnavailable: '⚠️ Le service européen de vérification (VIES) ne répond pas. Réessayez dans quelques minutes, ou retirez le numéro pour commander avec TVA (20 %).',
+  vatInvalid: 'Numéro de TVA non reconnu par VIES. Merci de le vérifier.',
+  vatUnavailable: '⚠️ Le service européen de vérification (VIES) ne répond pas. Merci de réessayer dans quelques minutes.',
   ids: {
     'fr-vat': { label: 'Numéro de TVA', placeholder: 'FR12345678901', hint: 'Livraison en France : la TVA française (20 %) s\'applique aussi aux entreprises.', formatError: '' },
-    'eu-vat': { label: 'Numéro de TVA intracommunautaire', optional: '(facultatif — sans numéro valide, TVA 20 % appliquée)', hint: 'Vérifié automatiquement auprès du service européen VIES. Il doit correspondre au pays de livraison.', formatError: '' },
+    'eu-vat': { label: 'Numéro de TVA intracommunautaire', requiredText: '(obligatoire)', requiredMsg: 'Le numéro de TVA intracommunautaire est obligatoire pour une entreprise livrée dans l\'UE (hors France).', hint: 'Vérifié automatiquement auprès du service européen VIES. Il doit correspondre au pays de livraison.', formatError: '' },
     'gb-vat': { label: 'Numéro de TVA UK (VAT number)', placeholder: 'GB123456789', hint: 'GB suivi de 9 ou 12 chiffres.', formatError: 'Numéro de TVA UK invalide : GB suivi de 9 ou 12 chiffres.' },
     ein: { label: 'EIN (Employer Identification Number)', placeholder: '12-3456789', hint: 'Numéro fiscal fédéral de l\'entreprise (9 chiffres).', formatError: 'EIN invalide : 9 chiffres attendus (ex. 12-3456789).' },
     bn: { label: 'BN (Business Number)', placeholder: '123456789RT0001', hint: 'Numéro d\'entreprise canadien (9 chiffres, avec ou sans compte de programme).', formatError: 'BN invalide : 9 chiffres attendus (ex. 123456789 ou 123456789RT0001).' },
@@ -488,8 +488,8 @@ const TAX_TEXT = {
 // ── Taxes ── Règles (pays de LIVRAISON) — doivent rester alignées avec
 // api/_tax.js, qui refait le calcul côté serveur au moment du paiement.
 //  - France + Monaco : TVA 20 % pour tous.
-//  - Autre pays UE : particulier 20 % ; entreprise avec n° TVA validé par
-//    VIES 0 % (autoliquidation), sinon 20 %.
+//  - Autre pays UE : particulier 20 % ; entreprise : n° TVA obligatoire,
+//    validé par VIES → 0 % (autoliquidation).
 //  - Hors UE : 0 % (export) ; identifiant fiscal obligatoire pour les
 //    entreprises ; particuliers UK : minimum 135 £ de produits.
 // Les prix catalogue sont HT.
@@ -522,7 +522,7 @@ function isEuCountry(country) {
 }
 function taxIdKind(country) {
   if (FRENCH_VAT_TERRITORY.includes(country)) return { kind: 'fr-vat', required: false };
-  if (Object.hasOwn(EU_VAT_PREFIX, country)) return { kind: 'eu-vat', required: false };
+  if (Object.hasOwn(EU_VAT_PREFIX, country)) return { kind: 'eu-vat', required: true };
   if (country === 'United Kingdom') return { kind: 'gb-vat', required: true };
   if (country === 'United States') return { kind: 'ein', required: true };
   if (country === 'Canada') return { kind: 'bn', required: true };
@@ -627,7 +627,7 @@ function updateCustomerTypeUI() {
   const { kind, required } = taxIdKind(country);
   const text = TAX_TEXT.ids[kind];
   document.getElementById('taxIdLabel').textContent = text.label;
-  document.getElementById('taxIdRequirement').textContent = ' ' + (required ? TAX_TEXT.required : text.optional || TAX_TEXT.optional);
+  document.getElementById('taxIdRequirement').textContent = ' ' + (required ? text.requiredText || TAX_TEXT.required : TAX_TEXT.optional);
   document.getElementById('customerVAT').placeholder = kind === 'eu-vat' ? EU_VAT_PREFIX[country] + '…' : text.placeholder;
   document.getElementById('taxIdHint').textContent = text.hint;
 
@@ -721,8 +721,9 @@ async function validateTaxBeforeCheckout() {
 
   const { kind, required } = taxIdKind(country);
   const id = getTaxId();
+  const text = TAX_TEXT.ids[kind];
   if (kind === 'eu-vat') {
-    if (!id) return null; // TVA 20 % appliquée
+    if (!id) return text.requiredMsg;
     await runVatCheck();
     if (vatCheck.status === 'valid') return null;
     if (vatCheck.status === 'unavailable') return TAX_TEXT.vatUnavailable;
