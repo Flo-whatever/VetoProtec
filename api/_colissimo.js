@@ -17,22 +17,22 @@ export const PACKAGE_CONFIG = {
   // Poids unitaire emballé de chaque produit, en kg (null = non renseigné →
   // aucune étiquette générée).
   weightsKg: {
-    petholder: null,
-    'petholder-rose': null,
-    'petholder-vert': null,
-    petanesth: null,
-    'petanesth-legacy': null,
-    'petties-rose': null,
-    'petties-bleu': null,
-    'petties-vert': null,
+    petholder: 0.5,
+    'petholder-rose': 0.5,
+    'petholder-vert': 0.5,
+    petanesth: 0.4,
+    'petanesth-legacy': 0.4,
+    'petties-rose': 0.11,
+    'petties-bleu': 0.11,
+    'petties-vert': 0.11,
   },
   // Poids du carton / calage ajouté une fois par colis, en kg.
-  packagingKg: null,
+  packagingKg: 0.2,
   // Livraison avec signature (DOS) à partir de ce montant de produits HT en €.
   // null = toujours sans signature (DOM).
   signatureFromEur: null,
   // PDF_10x15_300dpi (étiquette 10×15) ou PDF_A4_300dpi (feuille A4).
-  outputPrintingType: 'PDF_10x15_300dpi',
+  outputPrintingType: 'PDF_A4_300dpi',
 };
 
 export const SENDER = {
