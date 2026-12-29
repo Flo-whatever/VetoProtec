@@ -4,7 +4,8 @@
 //
 // Principe (vente de biens expédiés depuis la France, prix catalogue HT).
 // Le pays qui compte est le pays de LIVRAISON.
-//  - France + Monaco : TVA 20 % pour tous (particuliers comme entreprises).
+//  - France + Monaco : TVA 20 % pour tous (particuliers comme entreprises) ;
+//    n° de TVA français obligatoire pour les entreprises.
 //  - Autre pays de l'UE, particulier : TVA française 20 % (ventes à distance
 //    UE sous le seuil de 10 000 €/an).
 //  - Autre pays de l'UE, entreprise : n° de TVA du pays de livraison
@@ -41,6 +42,8 @@ const MESSAGES = {
     vatCountry: 'Le numéro de TVA doit être celui du pays de livraison.',
     vatInvalid: 'Numéro de TVA intracommunautaire non reconnu par VIES. Merci de le vérifier.',
     euIdRequired: 'Le numéro de TVA intracommunautaire est obligatoire pour une entreprise livrée dans l\'UE (hors France).',
+    frIdRequired: 'Le numéro de TVA est obligatoire pour une entreprise.',
+    frInvalid: 'Numéro de TVA français invalide : FR suivi de 2 chiffres (clé) et du SIREN (9 chiffres), ex. FR40303265045.',
     idRequired: 'L\'identifiant fiscal de l\'entreprise est obligatoire pour une livraison hors UE (dédouanement).',
     ein: 'EIN invalide : 9 chiffres attendus (ex. 12-3456789).',
     bn: 'BN invalide : 9 chiffres attendus (ex. 123456789 ou 123456789RT0001).',
@@ -56,6 +59,8 @@ const MESSAGES = {
     vatCountry: 'The VAT number must belong to the delivery country.',
     vatInvalid: 'EU VAT number not recognised by VIES. Please check it.',
     euIdRequired: 'An EU VAT number is required for businesses delivered in the EU (outside France).',
+    frIdRequired: 'A VAT number is required for businesses.',
+    frInvalid: 'Invalid French VAT number: FR followed by a 2-digit key and the 9-digit SIREN, e.g. FR40303265045.',
     idRequired: 'The company tax ID is required for deliveries outside the EU (customs clearance).',
     ein: 'Invalid EIN: 9 digits expected (e.g. 12-3456789).',
     bn: 'Invalid BN: 9 digits expected (e.g. 123456789 or 123456789RT0001).',
@@ -73,7 +78,7 @@ export function isEuCountry(country) {
 
 // Type d'identifiant fiscal demandé à une entreprise selon le pays de livraison.
 export function taxIdKind(country) {
-  if (FRENCH_VAT_TERRITORY.has(country)) return { kind: 'fr-vat', required: false };
+  if (FRENCH_VAT_TERRITORY.has(country)) return { kind: 'fr-vat', required: true };
   if (Object.hasOwn(EU_VAT_PREFIX, country)) return { kind: 'eu-vat', required: true };
   if (country === 'United Kingdom') return { kind: 'gb-vat', required: true };
   if (country === 'United States') return { kind: 'ein', required: true };
@@ -85,6 +90,16 @@ export function taxIdKind(country) {
 
 export function normalizeTaxId(value) {
   return String(value || '').toUpperCase().replace(/[\s.\-]/g, '');
+}
+
+// N° de TVA français : FR + clé (2) + SIREN (9). Clé numérique contrôlée
+// localement : (12 + 3 × (SIREN mod 97)) mod 97. Pas d'appel VIES : en
+// France la TVA est due dans tous les cas, le numéro ne change pas le prix.
+export function isValidFrVat(id) {
+  const m = /^FR([0-9A-Z]{2})(\d{9})$/.exec(id);
+  if (!m) return false;
+  if (/^\d{2}$/.test(m[1])) return Number(m[1]) === (12 + 3 * (Number(m[2]) % 97)) % 97;
+  return true; // anciennes clés alphanumériques : format seul
 }
 
 // Vérifie le format d'un identifiant hors UE. Renvoie un message d'erreur ou null.
@@ -156,7 +171,10 @@ export async function computeTax({ customerType, deliveryCountry, taxId, goodsNe
   const id = normalizeTaxId(taxId);
 
   if (kind === 'fr-vat') {
-    return { ok: true, rate: VAT_RATE, regime: 'vat-fr', taxIdKind: kind, taxId: id };
+    if (!id) return { ok: false, code: 'id-required', error: m.frIdRequired };
+    const frId = /^\d{11}$/.test(id) ? 'FR' + id : id;
+    if (!isValidFrVat(frId)) return { ok: false, code: 'id-format', error: m.frInvalid };
+    return { ok: true, rate: VAT_RATE, regime: 'vat-fr', taxIdKind: kind, taxId: frId };
   }
 
   if (kind === 'eu-vat') {

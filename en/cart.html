@@ -478,7 +478,7 @@ const TAX_TEXT = {
   vatInvalid: 'VAT number not recognised by VIES. Please check it.',
   vatUnavailable: '⚠️ The EU validation service (VIES) is not responding. Please try again in a few minutes.',
   ids: {
-    'fr-vat': { label: 'VAT number', placeholder: 'FR12345678901', hint: 'Delivery in France: French VAT (20%) also applies to businesses.', formatError: '' },
+    'fr-vat': { label: 'VAT number', requiredText: '(required)', requiredMsg: 'A VAT number is required for businesses.', placeholder: 'FR40303265045', hint: 'Delivery in France: French VAT (20%) also applies to businesses.', formatError: 'Invalid French VAT number: FR followed by a 2-digit key and the 9-digit SIREN, e.g. FR40303265045.' },
     'eu-vat': { label: 'EU VAT number', requiredText: '(required)', requiredMsg: 'An EU VAT number is required for businesses delivered in the EU (outside France).', hint: 'Automatically checked with the EU VIES service. It must match the delivery country.', formatError: '' },
     'gb-vat': { label: 'UK VAT number', placeholder: 'GB123456789', hint: 'GB followed by 9 or 12 digits.', formatError: 'Invalid UK VAT number: GB followed by 9 or 12 digits.' },
     ein: { label: 'EIN (Employer Identification Number)', placeholder: '12-3456789', hint: 'Your company\'s federal tax ID (9 digits).', formatError: 'Invalid EIN: 9 digits expected (e.g. 12-3456789).' },
@@ -491,7 +491,7 @@ const TAX_TEXT = {
 
 // ── Taxes ── Règles (pays de LIVRAISON) — doivent rester alignées avec
 // api/_tax.js, qui refait le calcul côté serveur au moment du paiement.
-//  - France + Monaco : TVA 20 % pour tous.
+//  - France + Monaco : TVA 20 % pour tous ; n° TVA obligatoire (entreprises).
 //  - Autre pays UE : particulier 20 % ; entreprise : n° TVA obligatoire,
 //    validé par VIES → 0 % (autoliquidation).
 //  - Hors UE : 0 % (export) ; identifiant fiscal obligatoire pour les
@@ -525,7 +525,7 @@ function isEuCountry(country) {
   return FRENCH_VAT_TERRITORY.includes(country) || Object.hasOwn(EU_VAT_PREFIX, country);
 }
 function taxIdKind(country) {
-  if (FRENCH_VAT_TERRITORY.includes(country)) return { kind: 'fr-vat', required: false };
+  if (FRENCH_VAT_TERRITORY.includes(country)) return { kind: 'fr-vat', required: true };
   if (Object.hasOwn(EU_VAT_PREFIX, country)) return { kind: 'eu-vat', required: true };
   if (country === 'United Kingdom') return { kind: 'gb-vat', required: true };
   if (country === 'United States') return { kind: 'ein', required: true };
@@ -537,7 +537,17 @@ function taxIdKind(country) {
 function normalizeTaxId(value) {
   return String(value || '').toUpperCase().replace(/[\s.\-]/g, '');
 }
+// N° de TVA français : FR + clé (2) + SIREN (9). Clé numérique contrôlée
+// localement : (12 + 3 × (SIREN mod 97)) mod 97. Pas d'appel VIES : en
+// France la TVA est due dans tous les cas, le numéro ne change pas le prix.
+function isValidFrVat(id) {
+  const m = /^FR([0-9A-Z]{2})(\d{9})$/.exec(id);
+  if (!m) return false;
+  if (/^\d{2}$/.test(m[1])) return Number(m[1]) === (12 + 3 * (Number(m[2]) % 97)) % 97;
+  return true; // anciennes clés alphanumériques : format seul
+}
 function taxIdFormatOk(kind, id) {
+  if (kind === 'fr-vat') return isValidFrVat(/^\d{11}$/.test(id) ? 'FR' + id : id);
   if (kind === 'ein') return /^\d{9}$/.test(id);
   if (kind === 'bn') return /^\d{9}([A-Z]{2}\d{4})?$/.test(id);
   if (kind === 'gb-vat') return /^(GB)?(\d{9}|\d{12})$/.test(id);
@@ -737,8 +747,8 @@ async function validateTaxBeforeCheckout() {
     if (vatCheck.status === 'unavailable') return TAX_TEXT.vatUnavailable;
     return vatCheck.error || TAX_TEXT.vatInvalid;
   }
-  if (required && !id) return TAX_TEXT.idRequired(TAX_TEXT.ids[kind].label);
-  if (id && !taxIdFormatOk(kind, id)) return TAX_TEXT.ids[kind].formatError;
+  if (required && !id) return text.requiredMsg || TAX_TEXT.idRequired(text.label);
+  if (id && !taxIdFormatOk(kind, id)) return text.formatError;
   return null;
 }
 

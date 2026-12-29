@@ -480,7 +480,7 @@ const TAX_TEXT = {
   vatInvalid: 'Numéro de TVA non reconnu par VIES. Merci de le vérifier.',
   vatUnavailable: '⚠️ Le service européen de vérification (VIES) ne répond pas. Merci de réessayer dans quelques minutes.',
   ids: {
-    'fr-vat': { label: 'Numéro de TVA', placeholder: 'FR12345678901', hint: 'Livraison en France : la TVA française (20 %) s\'applique aussi aux entreprises.', formatError: '' },
+    'fr-vat': { label: 'Numéro de TVA', requiredText: '(obligatoire)', requiredMsg: 'Le numéro de TVA est obligatoire pour une entreprise.', placeholder: 'FR40303265045', hint: 'Livraison en France : la TVA française (20 %) s\'applique aussi aux entreprises.', formatError: 'Numéro de TVA français invalide : FR suivi de 2 chiffres (clé) et du SIREN (9 chiffres), ex. FR40303265045.' },
     'eu-vat': { label: 'Numéro de TVA intracommunautaire', requiredText: '(obligatoire)', requiredMsg: 'Le numéro de TVA intracommunautaire est obligatoire pour une entreprise livrée dans l\'UE (hors France).', hint: 'Vérifié automatiquement auprès du service européen VIES. Il doit correspondre au pays de livraison.', formatError: '' },
     'gb-vat': { label: 'Numéro de TVA UK (VAT number)', placeholder: 'GB123456789', hint: 'GB suivi de 9 ou 12 chiffres.', formatError: 'Numéro de TVA UK invalide : GB suivi de 9 ou 12 chiffres.' },
     ein: { label: 'EIN (Employer Identification Number)', placeholder: '12-3456789', hint: 'Numéro fiscal fédéral de l\'entreprise (9 chiffres).', formatError: 'EIN invalide : 9 chiffres attendus (ex. 12-3456789).' },
@@ -493,7 +493,7 @@ const TAX_TEXT = {
 
 // ── Taxes ── Règles (pays de LIVRAISON) — doivent rester alignées avec
 // api/_tax.js, qui refait le calcul côté serveur au moment du paiement.
-//  - France + Monaco : TVA 20 % pour tous.
+//  - France + Monaco : TVA 20 % pour tous ; n° TVA obligatoire (entreprises).
 //  - Autre pays UE : particulier 20 % ; entreprise : n° TVA obligatoire,
 //    validé par VIES → 0 % (autoliquidation).
 //  - Hors UE : 0 % (export) ; identifiant fiscal obligatoire pour les
@@ -527,7 +527,7 @@ function isEuCountry(country) {
   return FRENCH_VAT_TERRITORY.includes(country) || Object.hasOwn(EU_VAT_PREFIX, country);
 }
 function taxIdKind(country) {
-  if (FRENCH_VAT_TERRITORY.includes(country)) return { kind: 'fr-vat', required: false };
+  if (FRENCH_VAT_TERRITORY.includes(country)) return { kind: 'fr-vat', required: true };
   if (Object.hasOwn(EU_VAT_PREFIX, country)) return { kind: 'eu-vat', required: true };
   if (country === 'United Kingdom') return { kind: 'gb-vat', required: true };
   if (country === 'United States') return { kind: 'ein', required: true };
@@ -539,7 +539,17 @@ function taxIdKind(country) {
 function normalizeTaxId(value) {
   return String(value || '').toUpperCase().replace(/[\s.\-]/g, '');
 }
+// N° de TVA français : FR + clé (2) + SIREN (9). Clé numérique contrôlée
+// localement : (12 + 3 × (SIREN mod 97)) mod 97. Pas d'appel VIES : en
+// France la TVA est due dans tous les cas, le numéro ne change pas le prix.
+function isValidFrVat(id) {
+  const m = /^FR([0-9A-Z]{2})(\d{9})$/.exec(id);
+  if (!m) return false;
+  if (/^\d{2}$/.test(m[1])) return Number(m[1]) === (12 + 3 * (Number(m[2]) % 97)) % 97;
+  return true; // anciennes clés alphanumériques : format seul
+}
 function taxIdFormatOk(kind, id) {
+  if (kind === 'fr-vat') return isValidFrVat(/^\d{11}$/.test(id) ? 'FR' + id : id);
   if (kind === 'ein') return /^\d{9}$/.test(id);
   if (kind === 'bn') return /^\d{9}([A-Z]{2}\d{4})?$/.test(id);
   if (kind === 'gb-vat') return /^(GB)?(\d{9}|\d{12})$/.test(id);
@@ -739,8 +749,8 @@ async function validateTaxBeforeCheckout() {
     if (vatCheck.status === 'unavailable') return TAX_TEXT.vatUnavailable;
     return vatCheck.error || TAX_TEXT.vatInvalid;
   }
-  if (required && !id) return TAX_TEXT.idRequired(TAX_TEXT.ids[kind].label);
-  if (id && !taxIdFormatOk(kind, id)) return TAX_TEXT.ids[kind].formatError;
+  if (required && !id) return text.requiredMsg || TAX_TEXT.idRequired(text.label);
+  if (id && !taxIdFormatOk(kind, id)) return text.formatError;
   return null;
 }
 
