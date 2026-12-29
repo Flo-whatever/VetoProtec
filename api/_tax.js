@@ -45,6 +45,8 @@ const MESSAGES = {
     ein: 'EIN invalide : 9 chiffres attendus (ex. 12-3456789).',
     bn: 'BN invalide : 9 chiffres attendus (ex. 123456789 ou 123456789RT0001).',
     'gb-vat': 'Numéro de TVA UK invalide : GB suivi de 9 ou 12 chiffres.',
+    abn: 'ABN invalide : 11 chiffres attendus (ex. 51 824 753 556).',
+    ubn: 'Numéro d\'entreprise taïwanais (UBN) invalide : 8 chiffres attendus.',
     'tax-id': 'Identifiant fiscal manquant ou trop court.',
   },
   en: {
@@ -58,6 +60,8 @@ const MESSAGES = {
     ein: 'Invalid EIN: 9 digits expected (e.g. 12-3456789).',
     bn: 'Invalid BN: 9 digits expected (e.g. 123456789 or 123456789RT0001).',
     'gb-vat': 'Invalid UK VAT number: GB followed by 9 or 12 digits.',
+    abn: 'Invalid ABN: 11 digits expected (e.g. 51 824 753 556).',
+    ubn: 'Invalid Taiwan Unified Business Number (UBN): 8 digits expected.',
     'tax-id': 'Tax ID missing or too short.',
   },
 };
@@ -74,6 +78,8 @@ export function taxIdKind(country) {
   if (country === 'United Kingdom') return { kind: 'gb-vat', required: true };
   if (country === 'United States') return { kind: 'ein', required: true };
   if (country === 'Canada') return { kind: 'bn', required: true };
+  if (country === 'Australia') return { kind: 'abn', required: true };
+  if (country === 'Taiwan') return { kind: 'ubn', required: true };
   return { kind: 'tax-id', required: true };
 }
 
@@ -88,6 +94,8 @@ export function checkTaxIdFormat(kind, raw, locale = 'fr') {
     ein: /^\d{9}$/.test(id),
     bn: /^\d{9}([A-Z]{2}\d{4})?$/.test(id),
     'gb-vat': /^(GB)?(\d{9}|\d{12})$/.test(id),
+    abn: /^\d{11}$/.test(id),
+    ubn: /^\d{8}$/.test(id),
     'tax-id': id.length >= 4,
   }[kind];
   return ok === false ? msg(locale)[kind] : null;
@@ -175,6 +183,8 @@ export const TAX_ID_LABELS = {
   'gb-vat': 'UK VAT',
   ein: 'EIN',
   bn: 'BN',
+  abn: 'ABN',
+  ubn: 'UBN',
   'tax-id': 'Tax ID',
 };
 

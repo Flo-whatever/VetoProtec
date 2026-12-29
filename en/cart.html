@@ -102,7 +102,7 @@
 
       <div class="checkout-form">
         <div style="margin-bottom:20px;padding:12px 16px;border-radius:12px;background:#f0f9ff;border:1px solid #bae6fd;color:#0369a1;font-size:13px;line-height:1.6">
-          🌍 Online ordering is available for Europe, the French overseas territories, the Americas (including the Caribbean), the United Arab Emirates and China. If your country is not listed, please <a href="/en/#contact" style="color:#0369a1;font-weight:600">contact us</a> — we'll be happy to assist you and provide a custom shipping quote.
+          🌍 Online ordering is available for Europe, the French overseas territories, the Americas (including the Caribbean), the United Arab Emirates, China, Taiwan and Australia. If your country is not listed, please <a href="/en/#contact" style="color:#0369a1;font-weight:600">contact us</a> — we'll be happy to assist you and provide a custom shipping quote.
         </div>
         <h2 style="font-family:'DM Serif Display',serif;font-size:20px;margin-bottom:16px">Your details</h2>
         <div style="margin-bottom:16px">
@@ -241,15 +241,17 @@
               <option value="Saint Vincent and the Grenadines">Saint Vincent and the Grenadines</option>
               <option value="Trinidad and Tobago">Trinidad and Tobago</option>
             </optgroup>
-            <optgroup label="🚚 Zone 6 — United Arab Emirates &amp; China" data-zone="world">
+            <optgroup label="🚚 Zone 6 — Asia-Pacific &amp; Middle East" data-zone="world">
               <option value="United Arab Emirates">United Arab Emirates</option>
               <option value="China">China</option>
+              <option value="Taiwan">Taiwan</option>
+              <option value="Australia">Australia</option>
             </optgroup>
             <option value="other">My country is not listed</option>
           </select>
         </label>
         <div id="countryUnavailable" style="display:none;margin-top:8px;padding:12px 16px;border-radius:12px;background:#fef9c3;border:1px solid #fde68a;color:#854d0e;font-size:14px">
-          🌍 Online ordering is available for Europe, the French overseas territories, the Americas (including the Caribbean), the United Arab Emirates and China. If your country is not listed, please fill in your country below — we'll be happy to assist you and provide a custom shipping quote.
+          🌍 Online ordering is available for Europe, the French overseas territories, the Americas (including the Caribbean), the United Arab Emirates, China, Taiwan and Australia. If your country is not listed, please fill in your country below — we'll be happy to assist you and provide a custom shipping quote.
         </div>
         <div id="customCountryField" style="display:none;margin-top:10px">
           <label>Your country
@@ -393,15 +395,17 @@
                 <option value="Saint Vincent and the Grenadines">Saint Vincent and the Grenadines</option>
                 <option value="Trinidad and Tobago">Trinidad and Tobago</option>
               </optgroup>
-              <optgroup label="🚚 Zone 6 — United Arab Emirates &amp; China" data-zone="world">
+              <optgroup label="🚚 Zone 6 — Asia-Pacific &amp; Middle East" data-zone="world">
                 <option value="United Arab Emirates">United Arab Emirates</option>
                 <option value="China">China</option>
+                <option value="Taiwan">Taiwan</option>
+                <option value="Australia">Australia</option>
               </optgroup>
               <option value="other">My country is not listed</option>
             </select>
           </label>
           <div id="shippingCountryUnavailable" style="display:none;margin-top:8px;padding:12px 16px;border-radius:12px;background:#fef9c3;border:1px solid #fde68a;color:#854d0e;font-size:14px">
-            🌍 Online ordering is available for Europe, the French overseas territories, the Americas (including the Caribbean), the United Arab Emirates and China. If your country is not listed, please <a href="/en/#contact" style="color:#854d0e;font-weight:600">contact us</a> — we'll be happy to assist you and provide a custom shipping quote.
+            🌍 Online ordering is available for Europe, the French overseas territories, the Americas (including the Caribbean), the United Arab Emirates, China, Taiwan and Australia. If your country is not listed, please <a href="/en/#contact" style="color:#854d0e;font-weight:600">contact us</a> — we'll be happy to assist you and provide a custom shipping quote.
           </div>
         </div>
       </div>
@@ -479,6 +483,8 @@ const TAX_TEXT = {
     'gb-vat': { label: 'UK VAT number', placeholder: 'GB123456789', hint: 'GB followed by 9 or 12 digits.', formatError: 'Invalid UK VAT number: GB followed by 9 or 12 digits.' },
     ein: { label: 'EIN (Employer Identification Number)', placeholder: '12-3456789', hint: 'Your company\'s federal tax ID (9 digits).', formatError: 'Invalid EIN: 9 digits expected (e.g. 12-3456789).' },
     bn: { label: 'BN (Business Number)', placeholder: '123456789RT0001', hint: 'Canadian Business Number (9 digits, with or without program account).', formatError: 'Invalid BN: 9 digits expected (e.g. 123456789 or 123456789RT0001).' },
+    abn: { label: 'ABN (Australian Business Number)', placeholder: '51 824 753 556', hint: 'Australian Business Number (11 digits).', formatError: 'Invalid ABN: 11 digits expected (e.g. 51 824 753 556).' },
+    ubn: { label: 'UBN (統一編號 — Unified Business Number)', placeholder: '12345678', hint: 'Taiwan Unified Business Number (8 digits).', formatError: 'Invalid UBN: 8 digits expected.' },
     'tax-id': { label: 'Company tax ID', placeholder: 'e.g. CHE-123.456.789 MWST, TRN…', hint: 'VAT or tax identification number in your country.', formatError: 'Tax ID too short.' },
   },
 };
@@ -524,6 +530,8 @@ function taxIdKind(country) {
   if (country === 'United Kingdom') return { kind: 'gb-vat', required: true };
   if (country === 'United States') return { kind: 'ein', required: true };
   if (country === 'Canada') return { kind: 'bn', required: true };
+  if (country === 'Australia') return { kind: 'abn', required: true };
+  if (country === 'Taiwan') return { kind: 'ubn', required: true };
   return { kind: 'tax-id', required: true };
 }
 function normalizeTaxId(value) {
@@ -533,6 +541,8 @@ function taxIdFormatOk(kind, id) {
   if (kind === 'ein') return /^\d{9}$/.test(id);
   if (kind === 'bn') return /^\d{9}([A-Z]{2}\d{4})?$/.test(id);
   if (kind === 'gb-vat') return /^(GB)?(\d{9}|\d{12})$/.test(id);
+  if (kind === 'abn') return /^\d{11}$/.test(id);
+  if (kind === 'ubn') return /^\d{8}$/.test(id);
   if (kind === 'tax-id') return id.length >= 4;
   return true;
 }

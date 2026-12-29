@@ -23,7 +23,7 @@ const WORLD = new Set([
   'Antigua and Barbuda', 'Bahamas', 'Barbados', 'Dominica', 'Dominican Republic', 'Grenada',
   'Haiti', 'Jamaica', 'Puerto Rico', 'Saint Kitts and Nevis', 'Saint Lucia',
   'Saint Vincent and the Grenadines', 'Trinidad and Tobago',
-  'United Arab Emirates', 'China',
+  'United Arab Emirates', 'China', 'Australia', 'Taiwan',
 ]);
 
 const EUROPE_FEE = 5.99;
