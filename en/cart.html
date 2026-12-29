@@ -32,6 +32,9 @@
     .checkout-form { margin-top: 24px; }
     .checkout-form label { display: block; margin-bottom: 14px; font-size: 14px; font-weight: 500; color: var(--muted); }
     .checkout-form input { display: block; width: 100%; margin-top: 6px; }
+    .type-option { display:flex !important; align-items:center; gap:8px; margin:0 !important; padding:10px 16px; border:1px solid var(--border); border-radius:12px; cursor:pointer; font-weight:500 !important; color:var(--text) !important; }
+    .type-option:has(input:checked) { border-color:#c084c8; background:rgba(192,132,200,.08); }
+    .type-option input { width:auto; margin:0; }
     #cartFeedback { display:none; margin-top:14px; padding:12px 16px; border-radius:14px; font-size:14px; font-weight:500; }
 
     /* ── Cart icon ── */
@@ -84,6 +87,7 @@
           <span id="totalAmount"></span>
         </div>
         <div id="shippingInfo" style="margin-top:10px;padding:8px 12px;border-radius:10px;font-size:13px;font-weight:500;text-align:center;"></div>
+        <div id="taxNotice" style="display:none;margin-top:8px;padding:8px 12px;border-radius:10px;font-size:13px;line-height:1.5"></div>
       </div>
 
       <div style="margin-top:16px">
@@ -101,7 +105,14 @@
           🌍 Online ordering is available for Europe, the French overseas territories, the Americas (including the Caribbean), the United Arab Emirates and China. If your country is not listed, please <a href="/en/#contact" style="color:#0369a1;font-weight:600">contact us</a> — we'll be happy to assist you and provide a custom shipping quote.
         </div>
         <h2 style="font-family:'DM Serif Display',serif;font-size:20px;margin-bottom:16px">Your details</h2>
-        <label>Clinic name / Company name
+        <div style="margin-bottom:16px">
+          <span style="display:block;margin-bottom:8px;font-size:14px;font-weight:500;color:var(--muted)">You are ordering as</span>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <label class="type-option"><input type="radio" name="customerType" value="individual" /> Individual</label>
+            <label class="type-option"><input type="radio" name="customerType" value="business" /> Business / clinic</label>
+          </div>
+        </div>
+        <label><span id="customerNameLabel">Clinic name / Company name</span>
           <input type="text" id="customerName" placeholder="Veterinary clinic…" required />
         </label>
         <label>Email
@@ -246,11 +257,12 @@
           </label>
         </div>
 
-        <label style="margin-top:14px">
-          VAT number / Tax identifier
-          <span style="font-weight:300;font-size:12px"> (optional — required for VAT-exempt invoicing)</span>
-          <input type="text" id="customerVAT" placeholder="EU123456789… / CHE-xxx…" />
-          <span style="font-size:11px;color:var(--muted);font-weight:300;margin-top:4px;display:block">TVA intracommunautaire (EU) · USt-IdNr (DE) · NIF-IVA (ES) · Partita IVA (IT) · BTW (NL) · UID CHE-xxx (CH)</span>
+        <label id="taxIdField" style="margin-top:14px;display:none">
+          <span id="taxIdLabel"></span>
+          <span id="taxIdRequirement" style="font-weight:300;font-size:12px"></span>
+          <input type="text" id="customerVAT" autocomplete="off" />
+          <span id="taxIdHint" style="font-size:11px;color:var(--muted);font-weight:300;margin-top:4px;display:block"></span>
+          <span id="taxIdStatus" style="display:none;font-size:13px;font-weight:500;margin-top:6px"></span>
         </label>
 
         <h3 style="font-family:'DM Serif Display',serif;font-size:17px;margin:20px 0 12px;color:var(--text)">
@@ -438,6 +450,299 @@ const PRODUCTS = {
   'petties-bleu': { name: 'PetTies (Blue)', price: 20.00 },
   'petties-vert': { name: 'PetTies (Green)', price: 20.00 },
 };
+
+const TAX_TEXT = {
+  locale: 'en',
+  vatLine: 'VAT (20%)',
+  reverseLine: 'VAT — reverse charge',
+  exportLine: 'VAT — exempt (export)',
+  totalInclVat: 'Total incl. VAT',
+  totalExclVat: 'Total excl. VAT',
+  exportNotice: '🌍 Delivery outside the EU: invoiced excluding VAT. Any customs duties and import taxes of the destination country are payable by the recipient.',
+  reverseNotice: '🇪🇺 Invoiced excluding VAT under the reverse-charge mechanism: VAT is accounted for by your company in your country.',
+  ukMin: (eur, missing) => `🇬🇧 For individuals in the United Kingdom, the minimum order is £135 (€${eur} excl. VAT of products, excluding shipping). Add another €${missing} of products to be able to order.`,
+  nameIndividual: 'Full name',
+  phIndividual: 'Jane Smith',
+  nameBusiness: 'Clinic name / Company name',
+  phBusiness: 'Veterinary clinic…',
+  required: '(required — needed for customs clearance)',
+  optional: '(optional)',
+  typeMissing: 'Please tell us whether you are ordering as an individual or a business.',
+  idRequired: (label) => `Please enter your ${label}. It is required for deliveries outside the EU (customs clearance).`,
+  vatPending: '⏳ Checking the number with VIES…',
+  vatValid: '✅ Valid VAT number — invoiced excluding VAT under reverse charge (0% VAT).',
+  vatInvalid: 'VAT number not recognised by VIES. Please check it, or remove it to order with VAT (20%).',
+  vatUnavailable: '⚠️ The EU validation service (VIES) is not responding. Please try again in a few minutes, or remove the number to order with VAT (20%).',
+  ids: {
+    'fr-vat': { label: 'VAT number', placeholder: 'FR12345678901', hint: 'Delivery in France: French VAT (20%) also applies to businesses.', formatError: '' },
+    'eu-vat': { label: 'EU VAT number', optional: '(optional — without a valid number, 20% VAT is charged)', hint: 'Automatically checked with the EU VIES service. It must match the delivery country.', formatError: '' },
+    'gb-vat': { label: 'UK VAT number', placeholder: 'GB123456789', hint: 'GB followed by 9 or 12 digits.', formatError: 'Invalid UK VAT number: GB followed by 9 or 12 digits.' },
+    ein: { label: 'EIN (Employer Identification Number)', placeholder: '12-3456789', hint: 'Your company\'s federal tax ID (9 digits).', formatError: 'Invalid EIN: 9 digits expected (e.g. 12-3456789).' },
+    bn: { label: 'BN (Business Number)', placeholder: '123456789RT0001', hint: 'Canadian Business Number (9 digits, with or without program account).', formatError: 'Invalid BN: 9 digits expected (e.g. 123456789 or 123456789RT0001).' },
+    'tax-id': { label: 'Company tax ID', placeholder: 'e.g. CHE-123.456.789 MWST, TRN…', hint: 'VAT or tax identification number in your country.', formatError: 'Tax ID too short.' },
+  },
+};
+
+// ── Taxes ── Règles (pays de LIVRAISON) — doivent rester alignées avec
+// api/_tax.js, qui refait le calcul côté serveur au moment du paiement.
+//  - France + Monaco : TVA 20 % pour tous.
+//  - Autre pays UE : particulier 20 % ; entreprise avec n° TVA validé par
+//    VIES 0 % (autoliquidation), sinon 20 %.
+//  - Hors UE : 0 % (export) ; identifiant fiscal obligatoire pour les
+//    entreprises ; particuliers UK : minimum 135 £ de produits.
+// Les prix catalogue sont HT.
+const VAT_RATE = 0.20;
+const UK_MIN_GOODS_EUR = 160; // ≈ 135 £, valeur des produits après remises, hors port
+const EU_VAT_PREFIX = {
+  France: 'FR', Germany: 'DE', Belgium: 'BE', Luxembourg: 'LU', Netherlands: 'NL',
+  Austria: 'AT', Spain: 'ES', Italy: 'IT', Portugal: 'PT', Ireland: 'IE',
+  Denmark: 'DK', Sweden: 'SE', Finland: 'FI', Greece: 'EL', Malta: 'MT',
+  Cyprus: 'CY', Poland: 'PL', 'Czech Republic': 'CZ', Hungary: 'HU',
+  Slovakia: 'SK', Romania: 'RO', Bulgaria: 'BG', Croatia: 'HR', Slovenia: 'SI',
+  Estonia: 'EE', Latvia: 'LV', Lithuania: 'LT',
+};
+const FRENCH_VAT_TERRITORY = ['France', 'Monaco'];
+
+// Dernière vérification VIES : key = "pays|numéro".
+let vatCheck = { key: '', status: '', error: '' }; // status: pending | valid | invalid | unavailable
+let vatCheckTimer = null;
+
+function getCustomerType() {
+  const radio = document.querySelector('input[name="customerType"]:checked');
+  return radio ? radio.value : '';
+}
+function getDeliveryCountry() {
+  const select = getDeliveryCountrySelect();
+  return select ? select.value : '';
+}
+function isEuCountry(country) {
+  return FRENCH_VAT_TERRITORY.includes(country) || Object.hasOwn(EU_VAT_PREFIX, country);
+}
+function taxIdKind(country) {
+  if (FRENCH_VAT_TERRITORY.includes(country)) return { kind: 'fr-vat', required: false };
+  if (Object.hasOwn(EU_VAT_PREFIX, country)) return { kind: 'eu-vat', required: false };
+  if (country === 'United Kingdom') return { kind: 'gb-vat', required: true };
+  if (country === 'United States') return { kind: 'ein', required: true };
+  if (country === 'Canada') return { kind: 'bn', required: true };
+  return { kind: 'tax-id', required: true };
+}
+function normalizeTaxId(value) {
+  return String(value || '').toUpperCase().replace(/[\s.\-]/g, '');
+}
+function taxIdFormatOk(kind, id) {
+  if (kind === 'ein') return /^\d{9}$/.test(id);
+  if (kind === 'bn') return /^\d{9}([A-Z]{2}\d{4})?$/.test(id);
+  if (kind === 'gb-vat') return /^(GB)?(\d{9}|\d{12})$/.test(id);
+  if (kind === 'tax-id') return id.length >= 4;
+  return true;
+}
+function getTaxId() {
+  return normalizeTaxId(document.getElementById('customerVAT').value);
+}
+function currentVatKey() {
+  return getDeliveryCountry() + '|' + getTaxId();
+}
+
+// Régime appliqué à la commande en cours : 'vat' | 'reverse-charge' | 'export' | ''
+function getTaxRegime() {
+  const country = getDeliveryCountry();
+  if (!country || country === 'other') return '';
+  if (getCustomerType() === 'business' && taxIdKind(country).kind === 'eu-vat'
+      && vatCheck.key === currentVatKey() && vatCheck.status === 'valid') {
+    return 'reverse-charge';
+  }
+  return isEuCountry(country) ? 'vat' : 'export';
+}
+
+function isUkIndividual() {
+  return getCustomerType() === 'individual' && getDeliveryCountry() === 'United Kingdom';
+}
+
+// Ajoute la ligne TVA au récapitulatif. goodsNet = produits après remises, hors port.
+function renderTaxSummary(goodsNet, totalExclVat) {
+  const regime = getTaxRegime();
+  const totalLabel = document.querySelector('.summary-total span:first-child');
+  const notice = document.getElementById('taxNotice');
+  let lines = '';
+  let total = totalExclVat;
+
+  if (regime === 'vat') {
+    const vatAmount = totalExclVat * VAT_RATE;
+    lines = `<div class="summary-row"><span>${TAX_TEXT.vatLine}</span><span>${vatAmount.toFixed(2)} €</span></div>`;
+    total += vatAmount;
+    if (totalLabel) totalLabel.textContent = TAX_TEXT.totalInclVat;
+  } else {
+    if (regime) lines = `<div class="summary-row"><span>${regime === 'reverse-charge' ? TAX_TEXT.reverseLine : TAX_TEXT.exportLine}</span><span>0.00 €</span></div>`;
+    if (totalLabel) totalLabel.textContent = regime ? TAX_TEXT.totalExclVat : 'Total';
+  }
+
+  let noticeText = '';
+  let warn = false;
+  if (isUkIndividual() && goodsNet < UK_MIN_GOODS_EUR) {
+    noticeText = TAX_TEXT.ukMin(UK_MIN_GOODS_EUR, (UK_MIN_GOODS_EUR - goodsNet).toFixed(2));
+    warn = true;
+  } else if (regime === 'export') {
+    noticeText = TAX_TEXT.exportNotice;
+  } else if (regime === 'reverse-charge') {
+    noticeText = TAX_TEXT.reverseNotice;
+  }
+  if (notice) {
+    notice.textContent = noticeText;
+    notice.style.display = noticeText ? 'block' : 'none';
+    notice.style.background = warn ? '#fef9c3' : 'rgba(192,132,200,.08)';
+    notice.style.color = warn ? '#854d0e' : 'var(--muted)';
+    notice.style.border = warn ? '1px solid #fde68a' : 'none';
+  }
+  return { lines, total };
+}
+
+function setTaxIdStatus(text, tone) {
+  const el = document.getElementById('taxIdStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.style.display = text ? 'block' : 'none';
+  el.style.color = { ok: '#166534', error: '#991b1b', warn: '#854d0e', info: 'var(--muted)' }[tone] || 'var(--muted)';
+}
+
+// Libellés du nom et du champ identifiant selon particulier/entreprise et pays.
+function updateCustomerTypeUI() {
+  const type = getCustomerType();
+  const nameLabel = document.getElementById('customerNameLabel');
+  const nameInput = document.getElementById('customerName');
+  if (nameLabel) {
+    nameLabel.textContent = type === 'individual' ? TAX_TEXT.nameIndividual : TAX_TEXT.nameBusiness;
+    nameInput.placeholder = type === 'individual' ? TAX_TEXT.phIndividual : TAX_TEXT.phBusiness;
+  }
+
+  const field = document.getElementById('taxIdField');
+  if (!field) return;
+  const country = getDeliveryCountry();
+  if (type !== 'business' || !country || country === 'other') {
+    field.style.display = 'none';
+    return;
+  }
+  field.style.display = 'block';
+  const { kind, required } = taxIdKind(country);
+  const text = TAX_TEXT.ids[kind];
+  document.getElementById('taxIdLabel').textContent = text.label;
+  document.getElementById('taxIdRequirement').textContent = ' ' + (required ? TAX_TEXT.required : text.optional || TAX_TEXT.optional);
+  document.getElementById('customerVAT').placeholder = kind === 'eu-vat' ? EU_VAT_PREFIX[country] + '…' : text.placeholder;
+  document.getElementById('taxIdHint').textContent = text.hint;
+
+  const id = getTaxId();
+  if (kind === 'eu-vat') {
+    if (!id) {
+      setTaxIdStatus('', '');
+    } else if (vatCheck.key !== currentVatKey()) {
+      // Vérification automatique une fois le numéro assez long (sinon au blur / au paiement).
+      setTaxIdStatus('', '');
+      if (id.length >= 8) scheduleVatCheck();
+    } else {
+      const s = vatCheck.status;
+      setTaxIdStatus(
+        s === 'pending' ? TAX_TEXT.vatPending
+          : s === 'valid' ? TAX_TEXT.vatValid
+          : s === 'unavailable' ? TAX_TEXT.vatUnavailable
+          : '❌ ' + (vatCheck.error || TAX_TEXT.vatInvalid),
+        s === 'valid' ? 'ok' : s === 'pending' ? 'info' : s === 'unavailable' ? 'warn' : 'error');
+    }
+  } else if (id && !taxIdFormatOk(kind, id)) {
+    setTaxIdStatus('❌ ' + text.formatError, 'error');
+  } else {
+    setTaxIdStatus('', '');
+  }
+}
+
+function scheduleVatCheck() {
+  clearTimeout(vatCheckTimer);
+  vatCheckTimer = setTimeout(runVatCheck, 600);
+}
+
+// Vérifie le n° de TVA UE auprès de VIES (via /api/validate-vat).
+async function runVatCheck() {
+  clearTimeout(vatCheckTimer);
+  const country = getDeliveryCountry();
+  const id = getTaxId();
+  const key = country + '|' + id;
+  if (getCustomerType() !== 'business' || taxIdKind(country).kind !== 'eu-vat' || !id) return;
+  if (vatCheck.key === key && vatCheck.status !== 'unavailable') return vatCheck.pendingPromise;
+
+  vatCheck = { key, status: 'pending', error: '' };
+  const promise = (async () => {
+    let result;
+    try {
+      const res = await fetch('/api/validate-vat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customerType: 'business', deliveryCountry: country, taxId: id, locale: TAX_TEXT.locale }),
+      });
+      const data = await res.json();
+      result = data.ok && data.regime === 'reverse-charge'
+        ? { status: 'valid', error: '' }
+        : { status: data.code === 'vies-unavailable' || !res.ok ? 'unavailable' : 'invalid', error: data.error || '' };
+    } catch {
+      result = { status: 'unavailable', error: '' };
+    }
+    if (vatCheck.key === key) {
+      vatCheck = { key, ...result };
+      renderCart();
+    }
+  })();
+  vatCheck.pendingPromise = promise;
+  renderCart();
+  return promise;
+}
+
+// Contrôles fiscaux avant paiement. Renvoie un message d'erreur ou null.
+async function validateTaxBeforeCheckout() {
+  const type = getCustomerType();
+  if (!type) return TAX_TEXT.typeMissing;
+  const country = getDeliveryCountry();
+
+  if (type === 'individual') {
+    if (country === 'United Kingdom') {
+      const cart = getCart();
+      let goods = 0;
+      for (const [productId, qty] of Object.entries(cart)) {
+        if (PRODUCTS[productId]) goods += PRODUCTS[productId].price * qty;
+      }
+      goods -= computePettiesVolumeDiscount(cart).amount;
+      if (appliedPromo) {
+        goods -= appliedPromo.kind === 'bogo'
+          ? computeBogoDiscount(cart, appliedPromo)
+          : goods * (appliedPromo.discountPercent / 100);
+      }
+      if (goods < UK_MIN_GOODS_EUR) return TAX_TEXT.ukMin(UK_MIN_GOODS_EUR, (UK_MIN_GOODS_EUR - goods).toFixed(2));
+    }
+    return null;
+  }
+
+  const { kind, required } = taxIdKind(country);
+  const id = getTaxId();
+  if (kind === 'eu-vat') {
+    if (!id) return null; // TVA 20 % appliquée
+    await runVatCheck();
+    if (vatCheck.status === 'valid') return null;
+    if (vatCheck.status === 'unavailable') return TAX_TEXT.vatUnavailable;
+    return vatCheck.error || TAX_TEXT.vatInvalid;
+  }
+  if (required && !id) return TAX_TEXT.idRequired(TAX_TEXT.ids[kind].label);
+  if (id && !taxIdFormatOk(kind, id)) return TAX_TEXT.ids[kind].formatError;
+  return null;
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  document.querySelectorAll('input[name="customerType"]').forEach(function(radio) {
+    radio.addEventListener('change', renderCart);
+  });
+  const taxInput = document.getElementById('customerVAT');
+  if (taxInput) {
+    taxInput.addEventListener('input', renderCart);
+    taxInput.addEventListener('blur', function() {
+      if (getTaxId() && taxIdKind(getDeliveryCountry()).kind === 'eu-vat') runVatCheck();
+    });
+  }
+});
 
 // Shipping fee per zone — each country's zone comes from the data-zone
 // attribute of its <optgroup>. Must stay in sync with api/_shipping.js
@@ -641,7 +946,7 @@ async function sendCustomRequest() {
     const res = await fetch('/api/contact-order', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ customerName: name, customerEmail: email, customerPhone: phone, billingAddress, shippingAddress, vatNumber, items, country: customCountryName, promoCode: appliedPromo ? appliedPromo.code : '' }),
+      body: JSON.stringify({ customerName: name, customerEmail: email, customerPhone: phone, billingAddress, shippingAddress, vatNumber: getCustomerType() === 'business' ? vatNumber : '', customerType: getCustomerType(), items, country: customCountryName, promoCode: appliedPromo ? appliedPromo.code : '' }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Error');
@@ -734,6 +1039,7 @@ function updateCartBadge() {
 }
 
 function renderCart() {
+  updateCustomerTypeUI();
   const cart = getCart();
   const keys = Object.keys(cart).filter(k => cart[k] > 0);
   const itemsEl = document.getElementById('cartItems');
@@ -809,6 +1115,10 @@ function renderCart() {
     }
   }
 
+  const taxed = renderTaxSummary(finalTotal - (shippingFee || 0), finalTotal);
+  summaryLines += taxed.lines;
+  finalTotal = taxed.total;
+
   document.getElementById('summaryLines').innerHTML = summaryLines;
   document.getElementById('totalAmount').textContent = finalTotal.toFixed(2) + ' €';
 }
@@ -865,6 +1175,13 @@ async function checkout() {
     return;
   }
 
+  const taxError = await validateTaxBeforeCheckout();
+  if (taxError) {
+    feedback.textContent = '⚠️ ' + taxError;
+    feedback.style.cssText = 'background:#fef9c3;color:#854d0e;border:1px solid #fde68a;display:block;margin-top:14px;padding:12px 16px;border-radius:14px;font-size:14px;font-weight:500';
+    return;
+  }
+
   const billingAddress  = `${address}, ${postcode} ${city}, ${country}${phone ? ' — Tel: ' + phone : ''}`;
   const shippingAddress = sameAsBilling
     ? billingAddress
@@ -878,7 +1195,7 @@ async function checkout() {
     const res = await fetch('/api/create-payment', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items, customerEmail: email, customerName: name, billingAddress, shippingAddress, deliveryCountry: sameAsBilling ? country : shipCountry, vatNumber: vatNumber || '', locale: 'en', promoCode: appliedPromo ? appliedPromo.code : '' }),
+      body: JSON.stringify({ items, customerEmail: email, customerName: name, billingAddress, shippingAddress, deliveryCountry: sameAsBilling ? country : shipCountry, customerType: getCustomerType(), taxId: getCustomerType() === 'business' ? vatNumber : '', locale: 'en', promoCode: appliedPromo ? appliedPromo.code : '' }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Payment error');

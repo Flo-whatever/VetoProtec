@@ -2,7 +2,8 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
 
   try {
-    const { customerName, customerEmail, customerPhone, billingAddress, shippingAddress, vatNumber, items, country, promoCode } = req.body;
+    const { customerName, customerEmail, customerPhone, billingAddress, shippingAddress, vatNumber, customerType, items, country, promoCode } = req.body;
+    const customerTypeLabel = customerType === 'business' ? 'Entreprise' : customerType === 'individual' ? 'Particulier' : '';
 
     const PRODUCTS = {
       petholder: { name: 'PetHolder (Bleu)', price: 55.00 },
@@ -41,7 +42,7 @@ export default async function handler(req, res) {
             <table style="width:100%;border-collapse:collapse">
               <tr>
                 <td style="padding:10px 0;border-bottom:1px solid #f0e0ee;font-weight:600;width:160px;color:#8a6a7a">Customer</td>
-                <td style="padding:10px 0;border-bottom:1px solid #f0e0ee">${customerName}</td>
+                <td style="padding:10px 0;border-bottom:1px solid #f0e0ee">${customerName}${customerTypeLabel ? ` (${customerTypeLabel})` : ''}</td>
               </tr>
               <tr>
                 <td style="padding:10px 0;border-bottom:1px solid #f0e0ee;font-weight:600;color:#8a6a7a">Email</td>
@@ -68,7 +69,7 @@ export default async function handler(req, res) {
                 <td style="padding:10px 0;border-bottom:1px solid #f0e0ee;font-weight:700;color:#c084c8">${country}</td>
               </tr>
               ${vatNumber ? `<tr>
-                <td style="padding:10px 0;border-bottom:1px solid #f0e0ee;font-weight:600;color:#8a6a7a">VAT number</td>
+                <td style="padding:10px 0;border-bottom:1px solid #f0e0ee;font-weight:600;color:#8a6a7a">Tax ID</td>
                 <td style="padding:10px 0;border-bottom:1px solid #f0e0ee">${vatNumber}</td>
               </tr>` : ''}
               ${promoCode ? `<tr>

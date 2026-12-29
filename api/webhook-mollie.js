@@ -1,5 +1,6 @@
 import pkg from '@mollie/api-client';
 import { redis } from './_kv.js';
+import { REGIME_LABELS } from './_tax.js';
 const { createMollieClient } = pkg;
 
 const mollie = createMollieClient({
@@ -93,7 +94,10 @@ export default async function handler(req, res) {
     const customerEmail = meta.customerEmail || '';
     const billingAddress = meta.billingAddress || 'Not provided';
     const shippingAddress = meta.shippingAddress || billingAddress;
-    const vatNumber = meta.vatNumber || '';
+    // taxId : nouveau format ("EIN 123456789"…) ; vatNumber : paiements créés avant.
+    const taxId = meta.taxId || meta.vatNumber || '';
+    const customerType = meta.customerType || '';
+    const vatRegime = REGIME_LABELS[meta.vatRegime] || '';
     const shippingFee = meta.shippingFee || 'included';
     const vat = meta.vat || 'N/A';
     const promoCode = meta.promoCode || '';
@@ -175,15 +179,16 @@ export default async function handler(req, res) {
       html: `
         <div style="font-family:sans-serif;padding:24px">
           <h2>New order 🛒</h2>
-          <p><strong>Customer:</strong> ${escapeHtml(customerName)}</p>
+          <p><strong>Customer:</strong> ${escapeHtml(customerName)}${customerType ? ` (${escapeHtml(customerType)})` : ''}</p>
           <p><strong>Email:</strong> ${escapeHtml(customerEmail)}</p>
           <p><strong>Order:</strong> ${escapeHtml(itemsSummary)}</p>
           <p><strong>Total:</strong> ${escapeHtml(amount)}</p>
           <p><strong>Shipping:</strong> ${escapeHtml(shippingFee)}</p>
           ${vat !== 'N/A' ? `<p><strong>VAT (20%):</strong> ${escapeHtml(vat)}</p>` : ''}
+          ${vatRegime ? `<p><strong>Régime TVA:</strong> ${escapeHtml(vatRegime)}</p>` : ''}
           <p><strong>Billing:</strong> ${escapeHtml(billingAddress)}</p>
           <p><strong>Shipping address:</strong> ${escapeHtml(shippingAddress)}</p>
-          ${vatNumber ? `<p><strong>VAT:</strong> ${escapeHtml(vatNumber)}</p>` : ''}
+          ${taxId ? `<p><strong>Tax ID:</strong> ${escapeHtml(taxId)}</p>` : ''}
           ${pettiesDiscount ? `<p><strong>PetTies discount:</strong> ${escapeHtml(pettiesDiscount)}</p>` : ''}
           ${promoCode ? `<p><strong>Promo code:</strong> ${escapeHtml(promoCode)}</p>` : ''}
           <p><strong>Date:</strong> ${escapeHtml(date)}</p>

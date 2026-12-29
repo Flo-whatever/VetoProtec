@@ -1,6 +1,7 @@
 import pkg from '@mollie/api-client';
 import { validatePromo, computeBogoDiscount, computePettiesVolumeDiscount } from './_promo.js';
 import { computeShippingFee } from './_shipping.js';
+import { computeTax, TAX_ID_LABELS } from './_tax.js';
 const { createMollieClient } = pkg;
 const mollie = createMollieClient({ apiKey: process.env.MOLLIE_API_KEY });
 
@@ -15,10 +16,6 @@ const PRODUCTS = {
   'petties-vert': { name: 'PetTies (Vert)', price: 20.00 },
 };
 
-// TVA française — appliquée uniquement pour une facturation en France sur
-// les pages FR. Les pages EN ciblent une clientèle hors France (jamais de TVA).
-const VAT_RATE = 0.20;
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -32,7 +29,8 @@ export default async function handler(req, res) {
       billingAddress,
       shippingAddress,
       deliveryCountry,
-      vatNumber,
+      customerType,
+      taxId,
       locale,
       promoCode,
     } = req.body;
@@ -77,9 +75,15 @@ export default async function handler(req, res) {
       appliedPromoCode = promoResult.code;
     }
 
-    const vatApplicable = locale === 'fr' && deliveryCountry === 'France';
-    const vatAmount = vatApplicable ? (total - volume.amount - discountAmount + shipping) * VAT_RATE : 0;
-    const grandTotal = total - volume.amount - discountAmount + shipping + vatAmount;
+    // TVA selon le type de client et le pays de livraison (voir _tax.js).
+    const goodsNet = total - volume.amount - discountAmount;
+    const tax = await computeTax({ customerType, deliveryCountry, taxId, goodsNet, locale });
+    if (!tax.ok) {
+      return res.status(400).json({ error: tax.error });
+    }
+    const vatApplicable = tax.rate > 0;
+    const vatAmount = (goodsNet + shipping) * tax.rate;
+    const grandTotal = goodsNet + shipping + vatAmount;
 
     const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://www.vetoprotec.fr';
     const localePrefix = locale === 'fr' ? '' : '/en';
@@ -98,7 +102,9 @@ export default async function handler(req, res) {
         customerName: customerName || '',
         billingAddress: billingAddress || '',
         shippingAddress: shippingAddress || '',
-        vatNumber: vatNumber || '',
+        customerType: customerType === 'business' ? 'Entreprise' : 'Particulier',
+        taxId: tax.taxId ? `${TAX_ID_LABELS[tax.taxIdKind]} ${tax.taxId}` : '',
+        vatRegime: tax.regime,
         shippingFee: shipping > 0 ? `${shipping.toFixed(2)} €` : 'included',
         vat: vatApplicable ? `${vatAmount.toFixed(2)} €` : 'N/A',
         items: JSON.stringify(items),
